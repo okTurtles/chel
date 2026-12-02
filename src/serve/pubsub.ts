@@ -126,6 +126,8 @@ export interface WS extends Omit<WebSocket, 'send'> {
   kvFilter: Map<string, Set<string>>;
   ip?: string;
   pushSubscriptionId?: string;
+  // Set when the client proves which identity is its own, see server-messages.ts
+  identityContractID?: string;
   send(msg: {
     type: string;
     data: JSONType;

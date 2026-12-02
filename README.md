@@ -100,7 +100,7 @@ people, read [docs/server.md](docs/server.md#in-production).
 - [Configuration](docs/configuration.md): `chel.toml`, its database backends,
   and `chelonia.json`.
 - [Signup and billing](docs/signup-and-billing.md): the checks on new
-  accounts, and how storage is charged.
+  accounts, how storage is charged, and the warnings before credits run out.
 - [Distributing](docs/distributing.md): how chel is built, packaged and
   published.
 

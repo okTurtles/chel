@@ -38,6 +38,8 @@ export interface PushSubscriptionInfo {
   };
   sockets: Set<WS>;
   subscriptions: Set<string>;
+  // The user's identity, for server messages
+  identityContractID?: string;
 }
 
 interface PushServerActionHandlers {
@@ -60,9 +62,10 @@ export const serializePushSubscriptionPayload = (
   serverId: string,
   settings: unknown,
   subscriptionInfo: unknown,
-  channelIDs: string[]
+  channelIDs: string[],
+  identityContractID?: string
 ): string => {
-  return JSON.stringify({ serverId, settings, subscriptionInfo, channelIDs })
+  return JSON.stringify({ serverId, settings, subscriptionInfo, channelIDs, identityContractID })
 }
 
 const saveSubscription = (server: WSS, subscriptionId: string): Promise<void> => {
@@ -73,7 +76,8 @@ const saveSubscription = (server: WSS, subscriptionId: string): Promise<void> =>
     nconf.get('server_id'),
     server.pushSubscriptions[subscriptionId].settings,
     server.pushSubscriptions[subscriptionId],
-    [...server.pushSubscriptions[subscriptionId].subscriptions]
+    [...server.pushSubscriptions[subscriptionId].subscriptions],
+    server.pushSubscriptions[subscriptionId].identityContractID
   )).catch((e: unknown) => {
     console.error(e, 'Error saving subscription', subscriptionId)
     throw e // rethrow
@@ -118,8 +122,9 @@ const removeSubscription = async (subscriptionId: string): Promise<void> => {
 
 // Wrap a SubscriptionInfo object to include a subscription ID and encryption
 // keys
-export const subscriptionInfoWrapper = (subscriptionId: string, subscriptionInfo: PushSubscriptionJSON, extra: { channelIDs?: string[], settings?: unknown }): PushSubscriptionInfo => {
+export const subscriptionInfoWrapper = (subscriptionId: string, subscriptionInfo: PushSubscriptionJSON, extra: { channelIDs?: string[], settings?: unknown, identityContractID?: string }): PushSubscriptionInfo => {
   (subscriptionInfo as unknown as PushSubscriptionInfo).endpoint = new URL(subscriptionInfo.endpoint!)
+  let { identityContractID } = extra
 
   Object.defineProperties(subscriptionInfo, {
     'id': {
@@ -175,6 +180,11 @@ export const subscriptionInfoWrapper = (subscriptionId: string, subscriptionInfo
     },
     'subscriptions': {
       value: new Set(extra.channelIDs)
+    },
+    // An accessor, since the object is frozen
+    'identityContractID': {
+      get: () => identityContractID,
+      set: (value?: string) => { identityContractID = value }
     }
   })
 
@@ -366,6 +376,7 @@ export const pushServerActionhandlers: PushServerActionHandlers = {
         // TypeScript: Adding channel ID to subscription wrapper
         subscriptionWrapper!.subscriptions.add(channelID)
       })
+      subscriptionWrapper.identityContractID = socket.identityContractID
       await saveSubscription(server, subscriptionId!)
     } catch (e) {
       console.error(e, `[${socket.ip}] Failed to store subscription '${subscriptionId || '??'}' (${host}), removing it!`)
