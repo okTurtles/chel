@@ -584,7 +584,9 @@ export async function startServer (): Promise<{ uri: string }> {
           return
         }
 
-        server.pushSubscriptions[socket.pushSubscriptionId].identityContractID = socket.identityContractID
+        if (socket.identityContractID !== undefined) {
+          server.pushSubscriptions[socket.pushSubscriptionId].identityContractID = socket.identityContractID
+        }
         addChannelToSubscription(server, socket.pushSubscriptionId, channelID)
       },
       // This handler removes subscribed channels from the web push subscription
@@ -594,14 +596,15 @@ export async function startServer (): Promise<{ uri: string }> {
         const socket = this
         const { server } = this
         // For example when logging out
-        if (socket.identityContractID === channelID) delete socket.identityContractID
+        const loggingOut = socket.identityContractID === channelID
+        if (loggingOut) delete socket.identityContractID
         if (!socket.pushSubscriptionId) return
         if (!server.pushSubscriptions[socket.pushSubscriptionId]) {
           delete socket.pushSubscriptionId
           return
         }
 
-        server.pushSubscriptions[socket.pushSubscriptionId].identityContractID = socket.identityContractID
+        if (loggingOut) server.pushSubscriptions[socket.pushSubscriptionId].identityContractID = undefined
         deleteChannelFromSubscription(server, socket.pushSubscriptionId, channelID)
       }
     }

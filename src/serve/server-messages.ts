@@ -42,14 +42,18 @@ const deliver = (identityContractID: string): Promise<void> => {
   return sbp('okTurtles.eventQueue/queueEvent', key, async () => {
     const pubsub: WSS | undefined = sbp('okTurtles.data/get', PUBSUB_INSTANCE)
     if (!pubsub) return
+    const isOpen = (socket: WS) => socket.readyState === WebSocket.OPEN
     const sockets = [...pubsub.clients].filter((client) => {
-      return (client as WS).identityContractID === identityContractID && (client as WS).readyState === WebSocket.OPEN
+      return (client as WS).identityContractID === identityContractID && isOpen(client as WS)
     }) as WS[]
     if (!sockets.length) return
     const pending = await sbp('chelonia.db/get', key)
     if (!pending) return
+    // Some may have closed while reading
+    const open = sockets.filter(isOpen)
+    if (!open.length) return
     for (const data of JSON.parse(pending) as ServerMessage[]) {
-      for (const socket of sockets) socket.send(serialize(data))
+      for (const socket of open) socket.send(serialize(data))
     }
     await sbp('chelonia.db/delete', key)
   })
@@ -59,8 +63,9 @@ const deliver = (identityContractID: string): Promise<void> => {
 // user is more likely to see it. Over pubsub it waits for the user to come
 // online if needed.
 export const sendServerMessage = async (identityContractID: string, data: ServerMessage): Promise<void> => {
-  const pubsub: WSS = sbp('okTurtles.data/get', PUBSUB_INSTANCE)
-  for (const subscription of Object.values(pubsub.pushSubscriptions)) {
+  const pubsub: WSS | undefined = sbp('okTurtles.data/get', PUBSUB_INSTANCE)
+  // Gone once the server has stopped. The message still waits for pubsub.
+  for (const subscription of Object.values(pubsub?.pushSubscriptions ?? {})) {
     if (subscription.identityContractID !== identityContractID) continue
     postEvent(subscription, serialize(data)).catch((e) => {
       console.error(e, 'Error sending a server message over web push', subscription.id)
@@ -90,12 +95,13 @@ export const identify = (socket: WS, channelID: string, authorization: unknown):
     return
   }
   socket.identityContractID = channelID
-  // Gives the client a moment to set up after connecting
-  setTimeout(() => {
+  // Gives the client a moment to set up after connecting. Unref'd, so it
+  // doesn't keep chel running after it has been stopped.
+  Deno.unrefTimer(setTimeout(() => {
     deliver(channelID).catch((e) => {
       console.error(e, 'Error sending server messages', channelID)
     })
-  }, 2e3)
+  }, 2e3))
 }
 
 // Warns the users whose credits run out within WARNING_PERIOD, up to WARNINGS
@@ -105,7 +111,8 @@ export const checkCredits = async (): Promise<void> => {
   const entities: string | undefined = await sbp('chelonia.db/get', '_private_billable_entities')
   if (!entities) return
   const allowance = nonNegativeIntConfig('server:billing:freeAllowanceBytes')
-  await Promise.all(entities.split('\x00').map(async (id) => {
+  const ids = entities.split('\x00')
+  await Promise.all(ids.map(async (id) => {
     const [balance, size, warnings] = await Promise.all([
       `_private_ownerPicocreditBalance_${id}`,
       `_private_ownerTotalSize_${id}`,
@@ -123,10 +130,11 @@ export const checkCredits = async (): Promise<void> => {
     // of it has passed
     const due = Math.min(WARNINGS, Math.floor(WARNINGS * (1 - timeLeft / WARNING_PERIOD)) + 1)
     if (due <= (Number(warnings) || 0)) return
-    await sbp('chelonia.db/set', warningsKey(id), String(due))
+    // Counted once it's sent, so a failed one is tried again next time
     await sendServerMessage(id, { code: RUNNING_OUT_OF_CREDITS })
-  }).map((p) => p.catch((e) => {
-    console.error(e, 'Error checking credits')
+    await sbp('chelonia.db/set', warningsKey(id), String(due))
+  }).map((p, i) => p.catch((e) => {
+    console.error(e, 'Error checking credits', ids[i])
   })))
 }
 

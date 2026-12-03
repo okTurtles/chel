@@ -376,7 +376,11 @@ export const pushServerActionhandlers: PushServerActionHandlers = {
         // TypeScript: Adding channel ID to subscription wrapper
         subscriptionWrapper!.subscriptions.add(channelID)
       })
-      subscriptionWrapper.identityContractID = socket.identityContractID
+      // A socket that isn't logged in leaves the identity as it is, since tabs
+      // of the same browser share one push subscription
+      if (socket.identityContractID !== undefined) {
+        subscriptionWrapper.identityContractID = socket.identityContractID
+      }
       await saveSubscription(server, subscriptionId!)
     } catch (e) {
       console.error(e, `[${socket.ip}] Failed to store subscription '${subscriptionId || '??'}' (${host}), removing it!`)

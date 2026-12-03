@@ -206,6 +206,17 @@ Deno.test({
           await waitFor(() => pushes.length === 2 && received(client).length === 1)
           assertEquals(pushes[1], 'aes128gcm')
 
+          // Another tab of the same browser, not logged in, leaves it as it is
+          const tab = await connect(baseURL)
+          storeSubscription(tab)
+          await waitFor(() => pubsub.pushSubscriptions[stored.id].sockets.size === 2)
+          const someoneElse = identity()
+          await request(tab, 'sub', someoneElse.contractID)
+          await request(tab, 'unsub', someoneElse.contractID)
+          assertEquals(pubsub.pushSubscriptions[stored.id].identityContractID, user.contractID)
+          assertEquals(JSON.parse(await sbp('chelonia.db/get', `_private_webpush_${stored.id}`)).identityContractID, user.contractID)
+          await close(tab)
+
           // Offline, it still goes over web push
           await close(client)
           await sendServerMessage(user.contractID, { code: RUNNING_OUT_OF_CREDITS })
