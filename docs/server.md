@@ -51,6 +51,16 @@ usernames, it has two settings under `[server]` in `chel.toml`:
   The password travels with every request, so put the dashboard behind HTTPS
   before opening it to other machines.
 
+On the Users page, the admin can also send a message to every user, for
+example before taking the server down for maintenance. It goes out like the
+[credit warnings](signup-and-billing.md#running-out-of-credits), with the
+admin's text instead of a code. Apps show the text as it is, so write it in
+your users' language:
+
+```json
+{ "type": "server_message", "data": { "text": "..." } }
+```
+
 ## In production
 
 ```bash

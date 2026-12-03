@@ -31,7 +31,9 @@ const pendingKey = (identityContractID: string) => `_private_serverMessages_${id
 // WARNING_PERIOD left
 const warningsKey = (identityContractID: string) => `_private_creditWarnings_${identityContractID}`
 
-type ServerMessage = { code: number }
+// A code for the built-in ones, which apps show in the user's language, or the
+// text the admin wrote on the dashboard, in the admin's language
+type ServerMessage = { code: number } | { text: string }
 
 const serialize = (data: ServerMessage) => JSON.stringify({ type: SERVER_MESSAGE, data })
 
@@ -75,7 +77,8 @@ export const sendServerMessage = async (identityContractID: string, data: Server
   await sbp('okTurtles.eventQueue/queueEvent', key, async () => {
     const pending: ServerMessage[] = JSON.parse(await sbp('chelonia.db/get', key) ?? '[]')
     // A user who hasn't come online yet needs to see each one only once
-    if (pending.some((m) => m.code === data.code)) return
+    const same = JSON.stringify(data)
+    if (pending.some((m) => JSON.stringify(m) === same)) return
     pending.push(data)
     await sbp('chelonia.db/set', key, JSON.stringify(pending))
   })
