@@ -34,6 +34,7 @@ import {
 } from './pubsub.ts'
 import { addChannelToSubscription, deleteChannelFromSubscription, deleteSubscriptionFromIndex, postEvent, pushServerActionhandlers, serializePushSubscriptionPayload, subscriptionInfoWrapper } from './push.ts'
 import type { PushSubscriptionJSON } from './push.ts'
+import { checkCredits, deleteServerMessages, identify } from './server-messages.ts'
 import { pathToFileURL } from 'node:url'
 import { HTTPException } from 'hono/http-exception'
 // @deno-types="npm:@types/nconf"
@@ -48,6 +49,7 @@ let currentOwnerSizeTotalWorker: ReturnType<typeof createWorker> | undefined = u
 let currentCreditsWorker: ReturnType<typeof createWorker> | undefined = undefined
 let currentManifest: Record<string, unknown> | undefined = undefined
 let currentPushHeartbeatIntervalID: ReturnType<typeof setInterval> | undefined = undefined
+let currentCreditsCheckIntervalID: ReturnType<typeof setInterval> | undefined = undefined
 let isStopping = false
 
 // Helper for appending to orphaned names index (stateless)
@@ -385,6 +387,7 @@ function installServerSelectorsOnce (): void {
         await removeFromIndexFactory('_private_cheloniaState_index')(cid)
         // Note: `creditsWorker.js` could be updated to do this instead
         await removeFromIndexFactory('_private_billable_entities')(cid)
+        await deleteServerMessages(cid)
         sbp('backend/server/broadcastDeletion', cid).catch((e: unknown) => {
           console.error(e, 'Error broadcasting contract deletion', cid)
         })
@@ -569,15 +572,21 @@ export async function startServer (): Promise<{ uri: string }> {
       // This handler adds subscribed channels to the web push subscription
       // associated with the WS, so that when the WS is closed we can continue
       // sending messages as web push notifications.
-      [NOTIFICATION_TYPE.SUB] ({ channelID }) {
+      [NOTIFICATION_TYPE.SUB] ({ channelID, authorization }) {
         const socket = this
         const { server } = this
+        if (authorization !== undefined && socket.subscriptions.has(channelID)) {
+          identify(socket, channelID, authorization)
+        }
         if (!socket.pushSubscriptionId) return
         if (!server.pushSubscriptions[socket.pushSubscriptionId]) {
           delete socket.pushSubscriptionId
           return
         }
 
+        if (socket.identityContractID !== undefined) {
+          server.pushSubscriptions[socket.pushSubscriptionId].identityContractID = socket.identityContractID
+        }
         addChannelToSubscription(server, socket.pushSubscriptionId, channelID)
       },
       // This handler removes subscribed channels from the web push subscription
@@ -586,12 +595,16 @@ export async function startServer (): Promise<{ uri: string }> {
       [NOTIFICATION_TYPE.UNSUB] ({ channelID }) {
         const socket = this
         const { server } = this
+        // For example when logging out
+        const loggingOut = socket.identityContractID === channelID
+        if (loggingOut) delete socket.identityContractID
         if (!socket.pushSubscriptionId) return
         if (!server.pushSubscriptions[socket.pushSubscriptionId]) {
           delete socket.pushSubscriptionId
           return
         }
 
+        if (loggingOut) server.pushSubscriptions[socket.pushSubscriptionId].identityContractID = undefined
         deleteChannelFromSubscription(server, socket.pushSubscriptionId, channelID)
       }
     }
@@ -662,8 +675,8 @@ export async function startServer (): Promise<{ uri: string }> {
     let adopted = 0
     let reclaimed = 0
     let skipped = 0
-    const loadIntoMemory = (subscriptionId: string, settings: unknown, subscriptionInfo: PushSubscriptionJSON, channelIDs: string[]) => {
-      pushSubscriptions[subscriptionId] = subscriptionInfoWrapper(subscriptionId, subscriptionInfo, { channelIDs, settings })
+    const loadIntoMemory = (subscriptionId: string, settings: unknown, subscriptionInfo: PushSubscriptionJSON, channelIDs: string[], identityContractID?: string) => {
+      pushSubscriptions[subscriptionId] = subscriptionInfoWrapper(subscriptionId, subscriptionInfo, { channelIDs, settings, identityContractID })
       channelIDs.forEach((channelID: string) => {
         if (!subscribersByChannelID[channelID]) subscribersByChannelID[channelID] = new Set()
         subscribersByChannelID[channelID].add(pushSubscriptions[subscriptionId])
@@ -678,7 +691,7 @@ export async function startServer (): Promise<{ uri: string }> {
         await deleteSubscriptionFromIndex(subscriptionId)
         return
       }
-      const { serverId, settings, subscriptionInfo, channelIDs } = JSON.parse(subscriptionSerialized)
+      const { serverId, settings, subscriptionInfo, channelIDs, identityContractID } = JSON.parse(subscriptionSerialized)
       // Legacy entry written before `server_id` existed (`serverId === undefined`
       // because JSON.stringify drops undefined): adopt it by re-tagging with the
       // current id so the upgrade doesn't interrupt push delivery.
@@ -706,7 +719,7 @@ export async function startServer (): Promise<{ uri: string }> {
         }
         return
       }
-      loadIntoMemory(subscriptionId, settings, subscriptionInfo, channelIDs)
+      loadIntoMemory(subscriptionId, settings, subscriptionInfo, channelIDs, identityContractID)
     }))
     if (missing || adopted || reclaimed || skipped) {
       console.warn(`[server] push-subscription restore: ${adopted} adopted (legacy), ${reclaimed} reclaimed (deleted, server_id mismatch), ${skipped} skipped (server_id mismatch, retained on disk), ${missing} missing (de-indexed)`)
@@ -748,6 +761,15 @@ export async function startServer (): Promise<{ uri: string }> {
     // Repeat every 1 hour
   }, 1 * 60 * 60 * 1000)
 
+  // Warns users who are running out of credits
+  if (currentCreditsWorker) {
+    currentCreditsCheckIntervalID = setInterval(() => {
+      checkCredits().catch((e) => {
+        console.error(e, 'Error checking credits')
+      })
+    }, 1 * 60 * 60 * 1000)
+  }
+
   // Start listening
   const uri = await new Promise<string>((resolve, reject) => {
     currentHttpServer!.listen(port, host, () => {
@@ -771,6 +793,8 @@ export async function stopServer (): Promise<void> {
       clearInterval(currentPushHeartbeatIntervalID)
       currentPushHeartbeatIntervalID = undefined
     }
+    clearInterval(currentCreditsCheckIntervalID)
+    currentCreditsCheckIntervalID = undefined
 
     // Stop rate limiters if registered
     if (sbp('sbp/selectors/fn', 'backend/server/stopRateLimiters')) {

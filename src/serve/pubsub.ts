@@ -126,6 +126,8 @@ export interface WS extends Omit<WebSocket, 'send'> {
   kvFilter: Map<string, Set<string>>;
   ip?: string;
   pushSubscriptionId?: string;
+  // Set when the client proves which identity is its own, see server-messages.ts
+  identityContractID?: string;
   send(msg: {
     type: string;
     data: JSONType;
@@ -289,7 +291,7 @@ const defaultServerHandlers: ServerHandlers = {
     const url = request.url
     const urlSearch = url?.includes('?') ? url.slice(url.lastIndexOf('?')) : ''
     const debugID = new URLSearchParams(urlSearch).get('debugID') || ''
-    const send = socket.send.bind(socket)
+    const send = socket.send.bind(socket) as (data: BufferLike, ...rest: unknown[]) => void
     socket.id = generateSocketID(debugID)
     socket.activeSinceLastPing = true
     socket.pinged = false
@@ -301,11 +303,13 @@ const defaultServerHandlers: ServerHandlers = {
     // are serialized as strings. The `ws` library sends these as binary data,
     // whereas the client expects strings. This avoids having to manually
     // specify `{ binary: false }` along with calls.
-    socket.send = function (data: unknown) {
+    // The options and the callback are passed on as they are. The ping and
+    // `rejectMessageAndTerminateSocket` need the callback.
+    socket.send = function (data: unknown, ...rest: unknown[]) {
       if (typeof data === 'object' && data !== null && typeof (data as { [Symbol.toPrimitive]?: () => string })[Symbol.toPrimitive] === 'function') {
-        return send((data as { [Symbol.toPrimitive]: () => string })[Symbol.toPrimitive]())
+        return send((data as { [Symbol.toPrimitive]: () => string })[Symbol.toPrimitive](), ...rest)
       }
-      return send(data as BufferLike)
+      return send(data as BufferLike, ...rest)
     }
 
     log.bold(`Socket ${socket.id} connected. Total: ${(this as unknown as { clients: Set<WebSocket> }).clients.size}`)

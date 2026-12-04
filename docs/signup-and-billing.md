@@ -45,3 +45,34 @@ runs a billing cycle in the background and debits the entity's balance for
 the bytes it keeps stored. Balances are recorded but not yet enforced: an
 entity whose balance drops below zero is not frozen and can keep writing.
 Freezing it is the plan agreed in the discussion of okTurtles/chel#160.
+
+## Running out of credits
+
+Once an hour, the server looks for users whose credits will run out within
+two weeks, at the rate they are charged now, and warns them. Each user gets up
+to five warnings over those two weeks: the first with two weeks left, then one
+each time another fifth of that time has passed. A balance that is already at
+zero gets no warnings, since it is not enforced yet.
+
+A warning has the code `1000`, which means "You are running out of credits and
+if you do not refill soon, your data is at risk of deletion." Apps show it in
+the user's own language. It goes out over both web push and pubsub, even to a
+device that has a websocket open, as plain JSON:
+
+```json
+{ "type": "server_message", "data": { "code": 1000 } }
+```
+
+Only the user's own devices get it. A client says which identity is its own by
+subscribing to that identity contract with an `authorization` field, a shelter
+authorization for it (what `chelonia/shelterAuthorizationHeader` gives):
+
+```json
+{ "type": "sub", "channelID": "<identity contract ID>", "authorization": "shelter ..." }
+```
+
+A web push subscription stored over that websocket belongs to the same
+identity, until the client unsubscribes from it, for example when logging out.
+When none of the user's websockets is open, the message waits on the server
+and goes out about 2 seconds after one subscribes this way again. It goes out
+once, so a device that comes online later doesn't get it.

@@ -11,6 +11,7 @@ import { etag } from 'hono/etag'
 import nconf from 'npm:nconf'
 import { maybeParseCID, multicodes } from '@chelonia/lib/functions'
 import { contractManifest, listContracts, listUsers, overview } from './dashboard-data.ts'
+import { sendServerMessage } from './server-messages.ts'
 
 // Both sides are hashed with the same random salt before comparing, so they
 // are always the same length and the timing says nothing about the password.
@@ -30,6 +31,9 @@ const passwordFrom = (header: string | undefined): Buffer | null => {
 // Wrong passwords are answered this much later, so guessing is slow. A request
 // with no password at all, like the browser's first one, is answered at once.
 export const WRONG_PASSWORD_DELAY = 1000
+
+// Enough for a notice, and it still fits in a web push, which carries about 4 KB
+export const MAX_MESSAGE_LENGTH = 1000
 
 export const getDashboardPath = (): string => {
   const baseDir = import.meta.dirname || path.join(process.cwd(), 'build')
@@ -82,6 +86,20 @@ export async function startDashboard (): Promise<ServerType> {
     const isContract = maybeParseCID(contractID)?.code === multicodes.SHELTER_CONTRACT_DATA
     const found = isContract ? await contractManifest(contractID) : null
     return found ? c.json(found) : c.json({ error: 'not-found' }, 404)
+  })
+  // A message from the admin to every user. Only JSON: a page on another site
+  // could post a form here, with the password the browser saved, but it can't
+  // send JSON without this server allowing it.
+  app.post('/api/messages', async (c) => {
+    if (!/^application\/json\b/i.test(c.req.header('content-type') ?? '')) {
+      return c.json({ error: 'not-json' }, 415)
+    }
+    const body: { text?: unknown } | null = await c.req.json().catch(() => null)
+    const text = typeof body?.text === 'string' ? body.text.trim() : ''
+    if (!text || text.length > MAX_MESSAGE_LENGTH) return c.json({ error: 'bad-message' }, 400)
+    const users = (await listUsers()).filter((user) => !user.deleted)
+    for (const user of users) await sendServerMessage(user.contractID!, { text })
+    return c.json({ users: users.length })
   })
   // Rather than the app's index.html from the fallback below
   app.all('/api/*', (c) => c.json({ error: 'not-found' }, 404))
