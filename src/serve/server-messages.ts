@@ -3,6 +3,7 @@
 // JSON, and they say nothing about the user beyond the message itself.
 // See https://github.com/okTurtles/chel/issues/139#issuecomment-7170212795
 
+import { setTimeout } from 'node:timers'
 import { verifyShelterAuthorizationHeader } from '@chelonia/lib/utils'
 import sbp from 'npm:@sbp/sbp'
 // @deno-types="npm:@types/ws"
@@ -100,11 +101,11 @@ export const identify = (socket: WS, channelID: string, authorization: unknown):
   socket.identityContractID = channelID
   // Gives the client a moment to set up after connecting. Unref'd, so it
   // doesn't keep chel running after it has been stopped.
-  Deno.unrefTimer(setTimeout(() => {
+  setTimeout(() => {
     deliver(channelID).catch((e) => {
       console.error(e, 'Error sending server messages', channelID)
     })
-  }, 2e3))
+  }, 2e3).unref()
 }
 
 // Warns the users whose credits run out within WARNING_PERIOD, up to WARNINGS
