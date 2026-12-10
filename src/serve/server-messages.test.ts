@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import { assert, assertEquals } from 'jsr:@std/assert'
 import nconf from 'npm:nconf'
+import { NOTIFICATION_TYPE, SERVER_MESSAGE_CODE } from '@chelonia/lib/pubsub'
 import {
   buildShelterAuthHeader,
   createTestIdentity,
@@ -14,8 +15,9 @@ import {
 import { PICOCREDITS_PER_BYTESECOND } from './constants.ts'
 import { appendToIndexFactory } from './database.ts'
 import { PUBSUB_INSTANCE } from './instance-keys.ts'
-import { checkCredits, RUNNING_OUT_OF_CREDITS, SERVER_MESSAGE, sendServerMessage } from './server-messages.ts'
+import { checkCredits, sendServerMessage } from './server-messages.ts'
 
+const { RUNNING_OUT_OF_CREDITS } = SERVER_MESSAGE_CODE
 const DAY = 24 * 60 * 60e3
 
 const waitFor = async (check: () => boolean, ms = 5000) => {
@@ -56,7 +58,7 @@ const request = async (client: Client, type: string, channelID: string, extra = 
   }))
 }
 
-const received = (client: Client) => client.messages.filter((m) => m.type === SERVER_MESSAGE).map((m) => m.data)
+const received = (client: Client) => client.messages.filter((m) => m.type === NOTIFICATION_TYPE.SERVER_MESSAGE).map((m) => m.data)
 
 const close = async (client: Client) => {
   client.socket.close()

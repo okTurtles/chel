@@ -4,6 +4,8 @@
 // See https://github.com/okTurtles/chel/issues/139#issuecomment-7170212795
 
 import { setTimeout } from 'node:timers'
+import { NOTIFICATION_TYPE, SERVER_MESSAGE_CODE } from '@chelonia/lib/pubsub'
+import type { ServerMessage } from '@chelonia/lib/pubsub'
 import { verifyShelterAuthorizationHeader } from '@chelonia/lib/utils'
 import sbp from 'npm:@sbp/sbp'
 // @deno-types="npm:@types/ws"
@@ -13,13 +15,6 @@ import { PICOCREDITS_PER_BYTESECOND } from './constants.ts'
 import { PUBSUB_INSTANCE } from './instance-keys.ts'
 import { postEvent } from './push.ts'
 import type { WS, WSS } from './pubsub.ts'
-
-// Until @chelonia/lib has it in NOTIFICATION_TYPE
-export const SERVER_MESSAGE = 'server_message'
-
-// "You are running out of credits and if you do not refill soon, your data is
-// at risk of deletion." Apps show it in the user's language.
-export const RUNNING_OUT_OF_CREDITS = 1000
 
 // Warnings start when the credits will run out within this time, at the rate
 // they are charged now, and are spread over it
@@ -34,9 +29,8 @@ const warningsKey = (identityContractID: string) => `_private_creditWarnings_${i
 
 // A code for the built-in ones, which apps show in the user's language, or the
 // text the admin wrote on the dashboard, in the admin's language
-type ServerMessage = { code: number } | { text: string }
-
-const serialize = (data: ServerMessage) => JSON.stringify({ type: SERVER_MESSAGE, data })
+const serialize = (data: ServerMessage) =>
+  JSON.stringify({ type: NOTIFICATION_TYPE.SERVER_MESSAGE, data })
 
 // Sends the waiting messages to the user's open websockets, and forgets them
 // once they've gone out
@@ -135,7 +129,7 @@ export const checkCredits = async (): Promise<void> => {
     const due = Math.min(WARNINGS, Math.floor(WARNINGS * (1 - timeLeft / WARNING_PERIOD)) + 1)
     if (due <= (Number(warnings) || 0)) return
     // Counted once it's sent, so a failed one is tried again next time
-    await sendServerMessage(id, { code: RUNNING_OUT_OF_CREDITS })
+    await sendServerMessage(id, { code: SERVER_MESSAGE_CODE.RUNNING_OUT_OF_CREDITS })
     await sbp('chelonia.db/set', warningsKey(id), String(due))
   }).map((p, i) => p.catch((e) => {
     console.error(e, 'Error checking credits', ids[i])
