@@ -162,8 +162,10 @@ test('server messages', async (t) => {
       assertEquals(await warnings(), 5)
 
       // Out already: not enforced yet, so no warning
-      await sbp('chelonia.db/set', `_private_ownerPicocreditBalance_${user.contractID}`, '0')
-      assertEquals(await warnings(), 5)
+      for (const balance of ['0', '-1000']) {
+        await sbp('chelonia.db/set', `_private_ownerPicocreditBalance_${user.contractID}`, balance)
+        assertEquals(await warnings(), 5, `balance ${balance}`)
+      }
       assert(received(client).every((data) => (data as { code: number }).code === RUNNING_OUT_OF_CREDITS))
       await close(client)
     })

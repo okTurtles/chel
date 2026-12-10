@@ -52,7 +52,7 @@ Once an hour, the server looks for users whose credits will run out within
 two weeks, at the rate they are charged now, and warns them. Each user gets up
 to five warnings over those two weeks: the first with two weeks left, then one
 each time another fifth of that time has passed. A balance that is already at
-zero gets no warnings, since it is not enforced yet.
+or below zero gets no warnings, since it is not enforced yet.
 
 A warning has the code `1000`, which means "You are running out of credits and
 if you do not refill soon, your data is at risk of deletion." Apps show it in

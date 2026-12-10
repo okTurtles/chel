@@ -104,7 +104,7 @@ export const identify = (socket: WS, channelID: string, authorization: unknown):
 
 // Warns the users whose credits run out within WARNING_PERIOD, up to WARNINGS
 // times. Running out isn't enforced yet (see #160), so a balance that is
-// already at zero gets no warnings.
+// already at or below zero gets no warnings.
 export const checkCredits = async (): Promise<void> => {
   const entities: string | undefined = await sbp('chelonia.db/get', '_private_billable_entities')
   if (!entities) return
