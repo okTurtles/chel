@@ -71,9 +71,8 @@ authorization for it (what `chelonia/shelterAuthorizationHeader` gives):
 { "type": "sub", "channelID": "<identity contract ID>", "authorization": "shelter ..." }
 ```
 
-Apps using `@chelonia/lib` 2.2.1 or later do this with
-`sbp('chelonia/pubsub/setIdentity', identityContractID)`, see
-[its docs](https://github.com/okTurtles/libcheloniajs/blob/v2.2.1/docs/server-messages.md#telling-the-server-who-the-user-is).
+Apps do this by calling `sbp('chelonia/pubsub/setIdentity', identityContractID)`
+when the user logs in, and when a logged-in session is restored.
 
 A web push subscription stored over that websocket belongs to the same
 identity, until the client unsubscribes from it, for example when logging out.
