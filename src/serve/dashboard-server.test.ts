@@ -6,8 +6,8 @@ import { Buffer } from 'node:buffer'
 import { existsSync } from 'node:fs'
 // @deno-types="npm:@types/nconf"
 import nconf from 'npm:nconf'
-import { WRONG_PASSWORD_DELAY, getDashboardPath, startDashboard } from './dashboard-server.ts'
-import { createTestContractRegistration, startTestServer, stopTestServer } from './routes-test-helpers.ts'
+import { MAX_MESSAGE_LENGTH, WRONG_PASSWORD_DELAY, getDashboardPath, startDashboard } from './dashboard-server.ts'
+import { createTestContractRegistration, sbp, startTestServer, stopTestServer } from './routes-test-helpers.ts'
 
 const PASSWORD = 'a long dashboard password'
 
@@ -24,13 +24,15 @@ const startOnFreePort = async (password?: string | number) => {
   const { port } = server.address() as { port: number }
   const get = (p: string, headers: Record<string, string> = {}) =>
     fetch(`http://127.0.0.1:${port}${p}`, { headers })
+  const post = (p: string, body: string, headers: Record<string, string> = {}) =>
+    fetch(`http://127.0.0.1:${port}${p}`, { method: 'POST', body, headers })
   const stop = async () => {
     await new Promise((resolve) => server.close(resolve))
     for (const key of ['dashboardPort', 'dashboardListenIP', 'dashboardAdminPassword']) {
       nconf.clear(`server:${key}`)
     }
   }
-  return { get, stop }
+  return { get, post, stop }
 }
 
 // Only the password is checked, so any user name works
@@ -96,7 +98,7 @@ Deno.test({
     })
     assertEquals(registered.status, 200, await registered.text())
 
-    const { get, stop } = await startOnFreePort(PASSWORD)
+    const { get, post, stop } = await startOnFreePort(PASSWORD)
 
     try {
       await t.step('pages and data ask for the password', async () => {
@@ -149,6 +151,31 @@ Deno.test({
         assertEquals(res.status, 200)
         const { manifest } = await res.json()
         assertEquals(JSON.parse(manifest.body).name, 'com.example/dashboard-identity')
+      })
+
+      await t.step('sends a message to every user', async () => {
+        const json = { ...asAdmin(), 'content-type': 'application/json' }
+        const send = async (text: unknown, headers: Record<string, string> = json) => {
+          const res = await post('/api/messages', JSON.stringify({ text }), headers)
+          return { status: res.status, body: await res.json().catch(() => null) }
+        }
+        // Like a form on another site would send it
+        assertEquals((await send('hi', { ...asAdmin(), 'content-type': 'text/plain' })).status, 415)
+        assertEquals((await send('hi', { 'content-type': 'application/json' })).status, 401)
+        for (const text of ['', '  ', 1, 'x'.repeat(MAX_MESSAGE_LENGTH + 1)]) {
+          assertEquals((await send(text)).status, 400)
+        }
+
+        const sent = await send(' Down for maintenance on Saturday ')
+        assertEquals(sent.status, 200)
+        assert(sent.body.users >= 1)
+        // The same one again waits only once
+        await send('Down for maintenance on Saturday')
+        await send('Back up')
+        assertEquals(JSON.parse(await sbp('chelonia.db/get', `_private_serverMessages_${contractID}`)), [
+          { text: 'Down for maintenance on Saturday' },
+          { text: 'Back up' }
+        ])
       })
 
       await t.step('anything else under /api is a 404', async () => {

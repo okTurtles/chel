@@ -43,12 +43,34 @@ PageTemplate
                   td.c-cell-space {{ humanBytes(item.size) }}
                   td.c-cell-space-share {{ shareOf(item.size) }}
                   td.c-cell-credits(:class='{ "has-text-danger": credits(item.picocredits).startsWith("-") }') {{ credits(item.picocredits) }}
+
+    section.c-message-section
+      i18n.section-title Message all users
+
+      form(@submit.prevent='sendMessage')
+        .field
+          .inputgroup
+            textarea.input.c-message-input(
+              v-model='message.text'
+              :maxlength='maxMessageLength'
+              :placeholder='L("For example: The server will be down for maintenance on Saturday from 2 to 4 PM UTC.")'
+              :disabled='message.sending'
+            )
+          .c-message-footer
+            i18n.helper Every user gets it over web push and in the app. Apps show it as it is, so write it in your users' language.
+            CharLimitIndicator.c-message-length(:current='message.text.length' :max='maxMessageLength')
+
+        .c-message-actions
+          i18n(tag='button' type='submit' :disabled='message.sending || !message.text.trim()') Send to all users
+          span(v-if='message.status' :class='{ "has-text-danger": message.failed }') {{ message.status }}
 </template>
 
 <script>
+import sbp from '@sbp/sbp'
 import PageTemplate from './PageTemplate.vue'
 import StatCard from '@components/StatCard.vue'
 import InfoCard from '@components/InfoCard.vue'
+import CharLimitIndicator from '@components/CharLimitIndicator.vue'
 import L from '@common/translations.js'
 import liveData from '@view-utils/liveData.js'
 import { credits, humanBytes } from '@view-utils/format.js'
@@ -59,7 +81,15 @@ export default {
   components: {
     PageTemplate,
     StatCard,
-    InfoCard
+    InfoCard,
+    CharLimitIndicator
+  },
+  data () {
+    return {
+      // MAX_MESSAGE_LENGTH in dashboard-server.ts
+      maxMessageLength: 1000,
+      message: { text: '', sending: false, status: '', failed: false }
+    }
   },
   computed: {
     liveUsers () {
@@ -81,6 +111,22 @@ export default {
     humanBytes,
     shareOf (size) {
       return this.totalSize ? `${(100 * size / this.totalSize).toFixed(1)}%` : '0%'
+    },
+    async sendMessage () {
+      this.message.sending = true
+      this.message.status = ''
+      try {
+        const { users } = await sbp('backend/dashboard/post', 'messages', { text: this.message.text })
+        this.message.text = ''
+        this.message.failed = false
+        this.message.status = users === 1 ? L('Sent to 1 user.') : L('Sent to {count} users.', { count: users })
+      } catch (e) {
+        console.error('[dashboard] could not send the message', e)
+        this.message.failed = true
+        this.message.status = L('Could not send the message. The browser console has the details.')
+      } finally {
+        this.message.sending = false
+      }
     }
   }
 }
@@ -155,5 +201,37 @@ export default {
 
 .c-cell-deleted {
   text-align: center;
+}
+
+.c-message-section {
+  margin-top: 3rem;
+}
+
+.inputgroup .input.c-message-input {
+  height: 8rem;
+  padding: 0.75rem 1.25rem;
+  // Browsers give textareas a monospace font otherwise
+  font-family: inherit;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.c-message-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.c-message-length {
+  flex-shrink: 0;
+  margin-top: 0.5rem;
+}
+
+.c-message-actions {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 1.5rem;
 }
 </style>

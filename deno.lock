@@ -14,7 +14,7 @@
     "jsr:@std/testing@1.0.21": "1.0.21",
     "npm:@apeleghq/rfc8188@1.0.9": "1.0.9",
     "npm:@chelonia/crypto@1.0.1": "1.0.1",
-    "npm:@chelonia/lib@2.2.0": "2.2.0_@sbp+sbp@2.4.1",
+    "npm:@chelonia/lib@2.2.1": "2.2.1_@sbp+sbp@2.4.1",
     "npm:@chelonia/serdes@1.0.1": "1.0.1",
     "npm:@eslint/js@9.31.0": "9.31.0",
     "npm:@hono/node-server@1.19.14": "1.19.14_hono@4.13.16",
@@ -146,8 +146,8 @@
         "tweetnacl"
       ]
     },
-    "@chelonia/lib@2.2.0_@sbp+sbp@2.4.1": {
-      "integrity": "sha512-o49POzOyaXR9+TeflvsPkgQ8086NWWKGHBsMQTh1Y9f4XKvOenm9jjmNSv1wEO1kLZvqBs4l5exI0N4aNzaOpQ==",
+    "@chelonia/lib@2.2.1_@sbp+sbp@2.4.1": {
+      "integrity": "sha512-YZO88SoD+vP390FIUVUi6li3KFZN5T7os/RWEDsA8J8sFnWmtCBRlN63ZwIhMMnWvfRudeFyD6cUoKgIL3lG1Q==",
       "dependencies": [
         "@apeleghq/multipart-parser",
         "@apeleghq/rfc8188@1.0.8",
@@ -2518,7 +2518,7 @@
       "jsr:@std/testing@1.0.21",
       "npm:@apeleghq/rfc8188@1.0.9",
       "npm:@chelonia/crypto@1.0.1",
-      "npm:@chelonia/lib@2.2.0",
+      "npm:@chelonia/lib@2.2.1",
       "npm:@chelonia/serdes@1.0.1",
       "npm:@eslint/js@9.31.0",
       "npm:@hono/node-server@1.19.14",
