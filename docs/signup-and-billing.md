@@ -76,6 +76,8 @@ when the user logs in, and when a logged-in session is restored.
 
 A web push subscription stored over that websocket belongs to the same
 identity, until the client unsubscribes from it, for example when logging out.
-When none of the user's websockets is open, the message waits on the server
-and goes out about 2 seconds after one subscribes this way again. It goes out
+Tabs of the same browser share one, so it stays while another tab is still
+logged in. When none of the user's websockets is open, or the message can't be
+sent over any of them, it waits on the server and goes out about 2 seconds
+after one subscribes this way again. It goes out
 once, so a device that comes online later doesn't get it.

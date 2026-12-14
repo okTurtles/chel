@@ -32,8 +32,16 @@ const warningsKey = (identityContractID: string) => `_private_creditWarnings_${i
 const serialize = (data: ServerMessage) =>
   JSON.stringify({ type: NOTIFICATION_TYPE.SERVER_MESSAGE, data })
 
+// Resolves once it's written out. A socket that has closed, or closes before
+// that, gives an error instead.
+const send = (socket: WS, data: ServerMessage): Promise<void> => {
+  return new Promise((resolve, reject) => {
+    socket.send(serialize(data), (e) => e ? reject(e) : resolve())
+  })
+}
+
 // Sends the waiting messages to the user's open websockets, and forgets them
-// once they've gone out
+// once one of them has taken them all. Otherwise they wait for next time.
 const deliver = (identityContractID: string): Promise<void> => {
   const key = pendingKey(identityContractID)
   return sbp('okTurtles.eventQueue/queueEvent', key, async () => {
@@ -46,13 +54,13 @@ const deliver = (identityContractID: string): Promise<void> => {
     if (!sockets.length) return
     const pending = await sbp('chelonia.db/get', key)
     if (!pending) return
-    // Some may have closed while reading
-    const open = sockets.filter(isOpen)
-    if (!open.length) return
-    for (const data of JSON.parse(pending) as ServerMessage[]) {
-      for (const socket of open) socket.send(serialize(data))
+    const messages = JSON.parse(pending) as ServerMessage[]
+    const results = await Promise.allSettled(sockets.map((socket) => {
+      return Promise.all(messages.map((data) => send(socket, data)))
+    }))
+    if (results.some((result) => result.status === 'fulfilled')) {
+      await sbp('chelonia.db/delete', key)
     }
-    await sbp('chelonia.db/delete', key)
   })
 }
 

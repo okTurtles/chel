@@ -604,7 +604,16 @@ export async function startServer (): Promise<{ uri: string }> {
           return
         }
 
-        if (loggingOut) server.pushSubscriptions[socket.pushSubscriptionId].identityContractID = undefined
+        if (loggingOut) {
+          const subscription = server.pushSubscriptions[socket.pushSubscriptionId]
+          // Tabs of the same browser share one push subscription. Another one
+          // may still be logged in as the user, or another user may have
+          // logged in since.
+          const stillLoggedIn = [...subscription.sockets].some((other) => other.identityContractID === channelID)
+          if (!stillLoggedIn && subscription.identityContractID === channelID) {
+            subscription.identityContractID = undefined
+          }
+        }
         deleteChannelFromSubscription(server, socket.pushSubscriptionId, channelID)
       }
     }

@@ -15,6 +15,7 @@ import {
 import { PICOCREDITS_PER_BYTESECOND } from './constants.ts'
 import { appendToIndexFactory } from './database.ts'
 import { PUBSUB_INSTANCE } from './instance-keys.ts'
+import type { WS } from './pubsub.ts'
 import { checkCredits, sendServerMessage } from './server-messages.ts'
 
 const { RUNNING_OUT_OF_CREDITS } = SERVER_MESSAGE_CODE
@@ -121,6 +122,27 @@ test('server messages', async (t) => {
       await close(client)
     })
 
+    await t.test('a message that fails to go out over the websocket waits for next time', async () => {
+      const user = identity()
+      const client = await connect(baseURL)
+      await request(client, 'sub', user.contractID, { authorization: user.auth() })
+      const pubsub = sbp('okTurtles.data/get', PUBSUB_INSTANCE)
+      const socket = [...pubsub.clients].find((s) => (s as WS).identityContractID === user.contractID) as WS
+      // As when the connection drops while it's sent
+      Object.assign(socket, {
+        send: (_data: unknown, cb: (e?: Error) => void) => cb(new Error('Connection dropped'))
+      })
+      await sendServerMessage(user.contractID, { code: RUNNING_OUT_OF_CREDITS })
+      assert(await sbp('chelonia.db/get', `_private_serverMessages_${user.contractID}`), 'waits for next time')
+      await close(client)
+
+      const again = await connect(baseURL)
+      await request(again, 'sub', user.contractID, { authorization: user.auth() })
+      await waitFor(() => received(again).length === 1)
+      assertEquals(await sbp('chelonia.db/get', `_private_serverMessages_${user.contractID}`), undefined)
+      await close(again)
+    })
+
     await t.test('up to 5 credit warnings over the 2 weeks before the credits run out', async () => {
       const user = identity()
       const client = await connect(baseURL)
@@ -220,10 +242,21 @@ test('server messages', async (t) => {
         assertEquals(JSON.parse(await sbp('chelonia.db/get', `_private_webpush_${stored.id}`)).identityContractID, user.contractID)
         await close(tab)
 
+        // So does logging out in a tab while another is still logged in
+        const second = await connect(baseURL)
+        await request(second, 'sub', user.contractID, { authorization: user.auth() })
+        storeSubscription(second)
+        await waitFor(() => pubsub.pushSubscriptions[stored.id].sockets.size === 2)
+        await request(second, 'unsub', user.contractID)
+        assertEquals(pubsub.pushSubscriptions[stored.id].identityContractID, user.contractID)
+        await sendServerMessage(user.contractID, { code: RUNNING_OUT_OF_CREDITS })
+        await waitFor(() => pushes.length === 3 && received(client).length === 2)
+        await close(second)
+
         // Offline, it still goes over web push
         await close(client)
         await sendServerMessage(user.contractID, { code: RUNNING_OUT_OF_CREDITS })
-        await waitFor(() => pushes.length === 3)
+        await waitFor(() => pushes.length === 4)
 
         // After logging out, nothing more over web push either
         const again = await connect(baseURL)
@@ -234,10 +267,20 @@ test('server messages', async (t) => {
         assertEquals(pubsub.pushSubscriptions[stored.id].identityContractID, undefined)
         await sendServerMessage(user.contractID, { code: RUNNING_OUT_OF_CREDITS })
         await sleep(2500)
-        assertEquals(pushes.length, 3)
+        assertEquals(pushes.length, 4)
         assertEquals(received(again), [], 'and the one waiting from before stays')
-        await close(again)
         await sbp('chelonia.db/delete', `_private_serverMessages_${user.contractID}`)
+
+        // Nor does it log out another user who has logged in since
+        await request(again, 'sub', user.contractID, { authorization: user.auth() })
+        const other = await connect(baseURL)
+        await request(other, 'sub', someoneElse.contractID, { authorization: someoneElse.auth() })
+        storeSubscription(other)
+        await waitFor(() => pubsub.pushSubscriptions[stored.id].identityContractID === someoneElse.contractID)
+        await request(again, 'unsub', user.contractID)
+        assertEquals(pubsub.pushSubscriptions[stored.id].identityContractID, someoneElse.contractID)
+        await close(again)
+        await close(other)
       } finally {
         await new Promise((resolve) => push.close(resolve))
       }
