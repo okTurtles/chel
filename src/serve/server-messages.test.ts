@@ -170,24 +170,31 @@ test('server messages', async (t) => {
       // Skipped ahead: one message, not two
       await leftFor(3 * DAY)
       assertEquals(await warnings(), 3)
-      assertEquals(await sbp('chelonia.db/get', `_private_creditWarnings_${user.contractID}`), '4')
+      assertEquals(JSON.parse(await sbp('chelonia.db/get', `_private_creditWarnings_${user.contractID}`)).due, 4)
       await leftFor(DAY)
       assertEquals(await warnings(), 4)
       await leftFor(60e3)
       assertEquals(await warnings(), 4, 'never more than 5')
 
+      // Topped up a little, so it starts over, with less than 2 weeks left
+      await leftFor(3 * DAY)
+      assertEquals(await warnings(), 5)
+
       // Topped up, so it starts over the next time it runs low
       await leftFor(30 * DAY)
-      assertEquals(await warnings(), 4)
+      assertEquals(await warnings(), 5)
       assertEquals(await sbp('chelonia.db/get', `_private_creditWarnings_${user.contractID}`), undefined)
       await leftFor(13 * DAY)
-      assertEquals(await warnings(), 5)
+      assertEquals(await warnings(), 6)
 
       // Out already: not enforced yet, so no warning
       for (const balance of ['0', '-1000']) {
         await sbp('chelonia.db/set', `_private_ownerPicocreditBalance_${user.contractID}`, balance)
-        assertEquals(await warnings(), 5, `balance ${balance}`)
+        assertEquals(await warnings(), 6, `balance ${balance}`)
       }
+      // Topped up after running out, it starts over too
+      await leftFor(13 * DAY)
+      assertEquals(await warnings(), 7)
       assert(received(client).every((data) => (data as { code: number }).code === RUNNING_OUT_OF_CREDITS))
       await close(client)
     })
@@ -271,12 +278,17 @@ test('server messages', async (t) => {
         assertEquals(received(again), [], 'and the one waiting from before stays')
         await sbp('chelonia.db/delete', `_private_serverMessages_${user.contractID}`)
 
-        // Nor does it log out another user who has logged in since
+        // With two users logged in, it goes to the one still logged in
         await request(again, 'sub', user.contractID, { authorization: user.auth() })
         const other = await connect(baseURL)
         await request(other, 'sub', someoneElse.contractID, { authorization: someoneElse.auth() })
         storeSubscription(other)
         await waitFor(() => pubsub.pushSubscriptions[stored.id].identityContractID === someoneElse.contractID)
+        await request(other, 'unsub', someoneElse.contractID)
+        assertEquals(pubsub.pushSubscriptions[stored.id].identityContractID, user.contractID)
+        // A user it doesn't belong to logging out leaves it as it is
+        await request(other, 'sub', someoneElse.contractID, { authorization: someoneElse.auth() })
+        assertEquals(pubsub.pushSubscriptions[stored.id].identityContractID, someoneElse.contractID)
         await request(again, 'unsub', user.contractID)
         assertEquals(pubsub.pushSubscriptions[stored.id].identityContractID, someoneElse.contractID)
         await close(again)

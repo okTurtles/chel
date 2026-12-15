@@ -98,8 +98,15 @@ export async function startDashboard (): Promise<ServerType> {
     const text = typeof body?.text === 'string' ? body.text.trim() : ''
     if (!text || text.length > MAX_MESSAGE_LENGTH) return c.json({ error: 'bad-message' }, 400)
     const users = (await listUsers()).filter((user) => !user.deleted)
-    for (const user of users) await sendServerMessage(user.contractID!, { text })
-    return c.json({ users: users.length })
+    // One user it fails for doesn't stop the others from getting it
+    const results = await Promise.allSettled(users.map((user) => {
+      return sendServerMessage(user.contractID!, { text }).catch((e) => {
+        console.error(e, 'Error sending a message from the dashboard to', user.contractID)
+        throw e
+      })
+    }))
+    const failed = results.filter((result) => result.status === 'rejected').length
+    return c.json({ users: users.length - failed, failed })
   })
   // Rather than the app's index.html from the fallback below
   app.all('/api/*', (c) => c.json({ error: 'not-found' }, 404))

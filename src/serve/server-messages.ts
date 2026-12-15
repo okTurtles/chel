@@ -23,8 +23,8 @@ const WARNINGS = 5
 
 // Messages that haven't reached any of the user's websockets yet
 const pendingKey = (identityContractID: string) => `_private_serverMessages_${identityContractID}`
-// How many credit warnings were sent since the user last had more than
-// WARNING_PERIOD left
+// How many credit warnings were sent, and the balance at the last one, since
+// the user last had more than WARNING_PERIOD left
 const warningsKey = (identityContractID: string) => `_private_creditWarnings_${identityContractID}`
 
 // A code for the built-in ones, which apps show in the user's language, or the
@@ -124,21 +124,26 @@ export const checkCredits = async (): Promise<void> => {
       `_private_ownerTotalSize_${id}`,
       warningsKey(id)
     ].map((key) => sbp('chelonia.db/get', key)))
-    if (!balance || BigInt(balance) <= BigInt(0)) return
+    // Out of credits, or with more than WARNING_PERIOD left, so they start
+    // over the next time the credits run low
+    const startOver = async () => {
+      if (warnings) await sbp('chelonia.db/delete', warningsKey(id))
+    }
+    if (!balance || BigInt(balance) <= BigInt(0)) return startOver()
     const perSecond = BigInt(Math.max(0, (parseInt(size, 10) || 0) - allowance)) * PICOCREDITS_PER_BYTESECOND
     const timeLeft = perSecond > BigInt(0) ? Number(BigInt(balance) * BigInt(1000) / perSecond) : Infinity
-    if (timeLeft > WARNING_PERIOD) {
-      // Topped up, or storing less, so they start over next time
-      if (warnings) await sbp('chelonia.db/delete', warningsKey(id))
-      return
-    }
+    if (timeLeft > WARNING_PERIOD) return startOver()
     // The first with WARNING_PERIOD left, then one each time another fifth
     // of it has passed
     const due = Math.min(WARNINGS, Math.floor(WARNINGS * (1 - timeLeft / WARNING_PERIOD)) + 1)
-    if (due <= (Number(warnings) || 0)) return
+    // Charges only lower the balance, so a higher one than at the last
+    // warning means a top-up, and they start over too
+    const sent: { due: number, balance: string } | undefined = warnings ? JSON.parse(warnings) : undefined
+    const previous = sent && BigInt(balance) <= BigInt(sent.balance) ? sent.due : 0
+    if (due <= previous) return
     // Counted once it's sent, so a failed one is tried again next time
     await sendServerMessage(id, { code: SERVER_MESSAGE_CODE.RUNNING_OUT_OF_CREDITS })
-    await sbp('chelonia.db/set', warningsKey(id), String(due))
+    await sbp('chelonia.db/set', warningsKey(id), JSON.stringify({ due, balance }))
   }).map((p, i) => p.catch((e) => {
     console.error(e, 'Error checking credits', ids[i])
   })))

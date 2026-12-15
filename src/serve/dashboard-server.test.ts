@@ -176,6 +176,22 @@ Deno.test({
           { text: 'Down for maintenance on Saturday' },
           { text: 'Back up' }
         ])
+
+        // When it fails for one user, the others still get it
+        const second = await createTestContractRegistration({ name: 'com.example/dashboard-identity' })
+        const registeredSecond = await fetch(`${baseURL}/event`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'shelter-namespace-registration': 'dashboard-user-2' },
+          body: second.serialized
+        })
+        assertEquals(registeredSecond.status, 200, await registeredSecond.text())
+        await sbp('chelonia.db/set', `_private_serverMessages_${contractID}`, 'not JSON')
+        const partly = await send('Down again')
+        assertEquals(partly.status, 200)
+        assertEquals(partly.body.failed, 1)
+        assert(partly.body.users >= 1)
+        assertEquals(JSON.parse(await sbp('chelonia.db/get', `_private_serverMessages_${second.contractID}`)), [{ text: 'Down again' }])
+        await sbp('chelonia.db/delete', `_private_serverMessages_${contractID}`)
       })
 
       await t.step('anything else under /api is a 404', async () => {

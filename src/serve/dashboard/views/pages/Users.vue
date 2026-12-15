@@ -116,10 +116,13 @@ export default {
       this.message.sending = true
       this.message.status = ''
       try {
-        const { users } = await sbp('backend/dashboard/post', 'messages', { text: this.message.text })
+        const { users, failed } = await sbp('backend/dashboard/post', 'messages', { text: this.message.text })
         this.message.text = ''
-        this.message.failed = false
+        this.message.failed = failed > 0
         this.message.status = users === 1 ? L('Sent to 1 user.') : L('Sent to {count} users.', { count: users })
+        if (failed) {
+          this.message.status += ' ' + L('It failed for {count} more. The server log has the details.', { count: failed })
+        }
       } catch (e) {
         console.error('[dashboard] could not send the message', e)
         this.message.failed = true
