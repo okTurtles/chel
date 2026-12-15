@@ -100,7 +100,8 @@ const applyServerDefaults = (serverId: string, opts?: { reclaim?: boolean }): vo
 const writeSubscription = async (
   subscriptionId: string,
   serverId: string | undefined,
-  endpoint: string
+  endpoint: string,
+  identityContractID?: string
 ): Promise<void> => {
   // Intentionally omit `serverId` from the payload when it's undefined so we
   // exercise the legacy-entry path (JSON.stringify drops undefined values).
@@ -110,7 +111,8 @@ const writeSubscription = async (
       endpoint,
       keys: { auth: 'auth', p256dh: 'p256dh' }
     },
-    channelIDs: []
+    channelIDs: [],
+    identityContractID
   }
   if (serverId !== undefined) payload.serverId = serverId
   await sbp('chelonia.db/set', `_private_webpush_${subscriptionId}`, JSON.stringify(payload))
@@ -181,7 +183,7 @@ Deno.test({
       applyServerDefaults(configuredId)
       await initDB()
       try {
-        await writeSubscription('sub-matching', configuredId, 'https://example.com/push/matching')
+        await writeSubscription('sub-matching', configuredId, 'https://example.com/push/matching', 'identity-of-matching')
         await writeSubscription('sub-mismatched', otherId, 'https://example.com/push/mismatched')
         await writeSubscription('sub-legacy', undefined, 'https://example.com/push/legacy')
         await sbp('chelonia.db/set', WEBPUSH_INDEX, 'sub-matching\x00sub-mismatched\x00sub-legacy')
@@ -193,7 +195,7 @@ Deno.test({
         await startServer({ installSignalHandlers: false })
 
         const pubsub = sbp('okTurtles.data/get', PUBSUB_INSTANCE) as
-          | { pushSubscriptions: Record<string, unknown> }
+          | { pushSubscriptions: Record<string, { identityContractID?: string }> }
           | undefined
         assert(pubsub, 'PUBSUB_INSTANCE should be populated after startServer()')
 
@@ -201,6 +203,9 @@ Deno.test({
         // loaded into memory).
         const loaded = Object.keys(pubsub.pushSubscriptions).sort()
         assertEquals(loaded, ['sub-legacy', 'sub-matching'])
+        // Whose device it is, for server messages
+        assertEquals(pubsub.pushSubscriptions['sub-matching'].identityContractID, 'identity-of-matching')
+        assertEquals(pubsub.pushSubscriptions['sub-legacy'].identityContractID, undefined)
       } finally {
         await stopServer()
         // Clean up the in-mem DB so the next test doesn't see these entries.

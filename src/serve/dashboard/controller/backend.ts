@@ -23,6 +23,14 @@ sbp('sbp/selectors/register', {
     if (r.status === 403) throw new NoPasswordError()
     return handleFetchResult('json')(r)
   },
+  async 'backend/dashboard/post' (path: string, body: unknown): Promise<unknown> {
+    const r = await fetch(`${sbp('okTurtles.data/get', 'API_URL')}/api/${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    return handleFetchResult('json')(r)
+  },
   async 'backend/translations/get' (language: string): Promise<Record<string, unknown> | null> {
     // The language code is usually the first part of the language tag.
     const [languageCode] = language.toLowerCase().split('-')

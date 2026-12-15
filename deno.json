@@ -64,7 +64,7 @@
     "npm:vuelidate": "npm:vuelidate@0.7.6",
     "npm:vuex": "npm:vuex@3.6.0",
     "multiformats": "npm:multiformats@11.0.2",
-    "@chelonia/lib": "npm:@chelonia/lib@2.2.0",
+    "@chelonia/lib": "npm:@chelonia/lib@2.2.1",
     "npm:lru-cache": "npm:lru-cache@7.14.0",
     "npm:pino": "npm:pino@8.19.0",
     "npm:tweetnacl": "npm:tweetnacl@1.0.3",

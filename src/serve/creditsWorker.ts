@@ -1,5 +1,5 @@
 import sbp from 'npm:@sbp/sbp'
-import { CREDITS_WORKER_TASK_TIME_INTERVAL as TASK_TIME_INTERVAL } from './constants.ts'
+import { CREDITS_WORKER_TASK_TIME_INTERVAL as TASK_TIME_INTERVAL, PICOCREDITS_PER_BYTESECOND } from './constants.ts'
 import { readyQueueName, signalReady, signalInitError } from './genericWorker.ts'
 
 // Type definitions for credit history entries.
@@ -48,11 +48,6 @@ interface CoarseHistoryEntry {
   balancePicocreditAmount: string; // BigInt string
 }
 
-// Rate: How many credits are charged per byte stored per second.
-// Using BigInt for precision. Using 'picocredits' so that ~1k 'credits' cover
-// about 100MiB for a period of one year, while allowing granularity and precision.
-
-const PICOCREDITS_PER_BYTESECOND = BigInt(10)
 // History Limit: How many entries to keep in the granular history log.
 const GRANULAR_HISTORY_MAX_ENTRIES = 1000
 const COARSE_HISTORY_MAX_ENTRIES = 1000
