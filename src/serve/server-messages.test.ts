@@ -1,7 +1,10 @@
 import { Buffer } from 'node:buffer'
+import { hkdfSync } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
+import decrypt from '@apeleghq/rfc8188/decrypt'
+import { aes128gcm } from '@apeleghq/rfc8188/encodings'
 import { assert, assertEquals } from 'jsr:@std/assert'
 import nconf from 'npm:nconf'
 import { NOTIFICATION_TYPE, SERVER_MESSAGE_CODE } from '@chelonia/lib/pubsub'
@@ -201,10 +204,11 @@ test('server messages', async (t) => {
 
     await t.test('over web push too, even with a websocket open', async () => {
       // A push service, standing in for the browser vendor's
-      const pushes: (string | undefined)[] = []
-      const push = createServer((req, res) => {
-        pushes.push(req.headers['content-encoding'])
-        req.resume()
+      const pushes: { encoding?: string, body: Buffer<ArrayBuffer> }[] = []
+      const push = createServer(async (req, res) => {
+        const chunks: Uint8Array[] = []
+        for await (const chunk of req) chunks.push(chunk)
+        pushes.push({ encoding: req.headers['content-encoding'], body: Buffer.concat(chunks) })
         res.writeHead(201).end()
       })
       await new Promise<void>((resolve) => push.listen(0, '127.0.0.1', resolve))
@@ -217,6 +221,20 @@ test('server messages', async (t) => {
             p256dh: Buffer.from(await crypto.subtle.exportKey('raw', keys.publicKey)).toString('base64url'),
             auth: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64url')
           }
+        }
+        // What the device reads: decrypted as in RFC 8291, like the browser does
+        const read = async (body: Buffer<ArrayBuffer>) => {
+          const decrypted = decrypt(aes128gcm, new Response(body).body!, async (keyID) => {
+            const serverKey = Buffer.from(keyID as Uint8Array)
+            const publicKey = await crypto.subtle.importKey('raw', serverKey, { name: 'ECDH', namedCurve: 'P-256' }, false, [])
+            const secret = await crypto.subtle.deriveBits({ name: 'ECDH', public: publicKey }, keys.privateKey, 256)
+            const { p256dh, auth } = subscriptionInfo.keys
+            const info = Buffer.concat([Buffer.from('WebPush: info\0'), Buffer.from(p256dh, 'base64url'), serverKey])
+            return hkdfSync('sha256', new Uint8Array(secret), Buffer.from(auth, 'base64url'), info, 32)
+          })
+          const chunks: Uint8Array[] = []
+          for await (const chunk of decrypted) chunks.push(new Uint8Array(chunk))
+          return JSON.parse(Buffer.concat(chunks).toString())
         }
         const storeSubscription = (client: Client) => client.socket.send(JSON.stringify({
           type: 'push_action',
@@ -236,7 +254,12 @@ test('server messages', async (t) => {
 
         await sendServerMessage(user.contractID, { code: RUNNING_OUT_OF_CREDITS })
         await waitFor(() => pushes.length === 2 && received(client).length === 1)
-        assertEquals(pushes[1], 'aes128gcm')
+        assertEquals(pushes[1].encoding, 'aes128gcm')
+        assertEquals(await read(pushes[1].body), {
+          type: NOTIFICATION_TYPE.SERVER_MESSAGE,
+          identityContractID: user.contractID,
+          data: { code: RUNNING_OUT_OF_CREDITS }
+        })
 
         // Another tab of the same browser, not logged in, leaves it as it is
         const tab = await connect(baseURL)
@@ -284,6 +307,13 @@ test('server messages', async (t) => {
         await request(other, 'sub', someoneElse.contractID, { authorization: someoneElse.auth() })
         storeSubscription(other)
         await waitFor(() => pubsub.pushSubscriptions[stored.id].identityContractID === someoneElse.contractID)
+        await sendServerMessage(someoneElse.contractID, { text: 'Hello' })
+        await waitFor(() => pushes.length === 5)
+        assertEquals(await read(pushes[4].body), {
+          type: NOTIFICATION_TYPE.SERVER_MESSAGE,
+          identityContractID: someoneElse.contractID,
+          data: { text: 'Hello' }
+        })
         await request(other, 'unsub', someoneElse.contractID)
         assertEquals(pubsub.pushSubscriptions[stored.id].identityContractID, user.contractID)
         // A user it doesn't belong to logging out leaves it as it is

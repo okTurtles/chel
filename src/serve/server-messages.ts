@@ -1,6 +1,7 @@
 // Messages from the server itself to a user, as opposed to the ones it relays
 // between users. The server has no key to encrypt them with, so they are plain
-// JSON, and they say nothing about the user beyond the message itself.
+// JSON, and they say nothing about the user beyond the message itself and, over
+// web push, whose it is.
 // See https://github.com/okTurtles/chel/issues/139#issuecomment-7170212795
 
 import { setTimeout } from 'node:timers'
@@ -29,8 +30,8 @@ const warningsKey = (identityContractID: string) => `_private_creditWarnings_${i
 
 // A code for the built-in ones, which apps show in the user's language, or the
 // text the admin wrote on the dashboard, in the admin's language
-const serialize = (data: ServerMessage) =>
-  JSON.stringify({ type: NOTIFICATION_TYPE.SERVER_MESSAGE, data })
+const serialize = (data: ServerMessage, identityContractID?: string) =>
+  JSON.stringify({ type: NOTIFICATION_TYPE.SERVER_MESSAGE, identityContractID, data })
 
 // Resolves once it's written out. A socket that has closed, or closes before
 // that, gives an error instead.
@@ -72,7 +73,9 @@ export const sendServerMessage = async (identityContractID: string, data: Server
   // Gone once the server has stopped. The message still waits for pubsub.
   for (const subscription of Object.values(pubsub?.pushSubscriptions ?? {})) {
     if (subscription.identityContractID !== identityContractID) continue
-    postEvent(subscription, serialize(data)).catch((e) => {
+    // The push service can hold it for a while, and someone else may have logged
+    // in on that device by then, so it says who it's for
+    postEvent(subscription, serialize(data, identityContractID)).catch((e) => {
       console.error(e, 'Error sending a server message over web push', subscription.id)
     })
   }
