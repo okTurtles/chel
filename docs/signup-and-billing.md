@@ -64,6 +64,15 @@ device that has a websocket open, as plain JSON:
 { "type": "server_message", "data": { "code": 1000 } }
 ```
 
+Over web push it also has the identity contract ID of the user it is for. The
+push service can hold a push for up to a minute, and someone else may have
+logged in on that device by then, so apps should only show it if that user is
+the one logged in:
+
+```json
+{ "type": "server_message", "identityContractID": "<identity contract ID>", "data": { "code": 1000 } }
+```
+
 Only the user's own devices get it. A client says which identity is its own by
 subscribing to that identity contract with an `authorization` field, a shelter
 authorization for it (what `chelonia/shelterAuthorizationHeader` gives):
